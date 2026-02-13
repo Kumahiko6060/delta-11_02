@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>TSTS v22.02 Telemetry Unit</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@900&display=swap');
+        body { margin: 0; background: #000; color: #fff; font-family: 'Roboto Condensed', sans-serif; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        #car_no_display { font-size: 45vw; line-height: 1; color: #00ffff; text-shadow: 0 0 20px rgba(0,255,255,0.5); }
+        #status_label { font-size: 8vw; color: #ff9500; margin-top: -20px; }
+        #gps_info { position: fixed; bottom: 20px; font-family: monospace; font-size: 4vw; color: #0f0; text-align: center; width: 100%; opacity: 0.7; }
+        #settings_modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); z-index: 6000; flex-direction: column; justify-content: center; align-items: center; }
+        .modal-content { width: 80%; background: #222; padding: 30px; border-radius: 15px; border: 1px solid #444; }
+        input { width: 100%; background: #000; color: #fff; border: 1px solid #444; padding: 15px; margin: 15px 0; border-radius: 8px; font-size: 20px; text-align: center; }
+        .btn { border: none; color: #fff; font-weight: 900; border-radius: 10px; font-size: 20px; padding: 20px; width: 100%; cursor: pointer; margin-top: 10px; }
+        #start_overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 7000; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        #calib_progress { width: 70%; height: 6px; background: #333; margin-top: 30px; border-radius: 3px; overflow: hidden; display: none; }
+        #calib_bar { width: 0%; height: 100%; background: #00ffff; }
+    </style>
+</head>
+<body>
+
+<div id="start_overlay">
+    <div style="color:#00ffff; font-size:32px; font-weight:900; letter-spacing:5px;">TSTS UNIT</div>
+    <div id="calib_progress"><div id="calib_bar"></div></div>
+    <button id="start_btn_large" style="background:#4cd964; border:none; padding:30px 60px; font-size:24px; font-weight:900; border-radius:15px; margin-top:40px;">INITIALIZE</button>
+</div>
+
+<div id="car_no_display"># 9</div>
+<div id="status_label">READY</div>
+<div id="gps_info">GPS: OFF | ACC: 0.00G</div>
+
+<div style="position:fixed; bottom:120px; display:flex; gap:20px;">
+    <button onclick="document.getElementById('settings_modal').style.display='flex'" style="background:#333; color:#fff; border:none; padding:15px 30px; border-radius:8px; font-weight:bold;">SETTING</button>
+    <button onclick="if(confirm('RESET SYSTEM?')) location.reload()" style="background:#500; color:#fff; border:none; padding:15px 30px; border-radius:8px; font-weight:bold;">RESET</button>
+</div>
+
+<div id="settings_modal">
+    <div class="modal-content">
+        <div style="color:#bbb; font-size:14px;">CAR NUMBER</div>
+        <input type="text" id="input_car_no" value="9">
+        <button class="btn" style="background:#007aff;" id="btn_test">SIMULATE 1-LAP TEST</button>
+        <button class="btn" style="background:#444;" id="btn_close">CLOSE</button>
+    </div>
+</div>
+
+<script>
+    const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbz4o7fid8aUCfg52Qrk_l6yTvjFvpYBYT2YCSXIgWC9Ogv11-S7snL4KAVzAFIyliWQ/exec";
+    
+    const FINISH_LINE = { p1: { lat: 35.372210, lng: 138.926987 }, p2: { lat: 35.371996, lng: 138.927204 } };
+    const ALL_GATES = [
+        { name: 'P1', p1: { lat: 35.374636, lng: 138.933779 }, p2: { lat: 35.374842, lng: 138.933332 } },
+        { name: 'S1', p1: { lat: 35.372210, lng: 138.931274 }, p2: { lat: 35.372410, lng: 138.930944 } },
+        { name: 'P3', p1: { lat: 35.368886, lng: 138.931456 }, p2: { lat: 35.369448, lng: 138.931006 } },
+        { name: 'P4', p1: { lat: 35.369483, lng: 138.928543 }, p2: { lat: 35.369822, lng: 138.929236 } },
+        { name: 'P5', p1: { lat: 35.369624, lng: 138.927648 }, p2: { lat: 35.369636, lng: 138.927162 } },
+        { name: 'P6', p1: { lat: 35.366635, lng: 138.927357 }, p2: { lat: 35.366820, lng: 138.926851 } },
+        { name: 'S2', p1: { lat: 35.364597, lng: 138.924395 }, p2: { lat: 35.364935, lng: 138.924095 } },
+        { name: 'P8', p1: { lat: 35.364999, lng: 138.922934 }, p2: { lat: 35.365480, lng: 138.923102 } },
+        { name: 'P9', p1: { lat: 35.366932, lng: 138.922218 }, p2: { lat: 35.366555, lng: 138.922517 } },
+        { name: 'P10', p1: { lat: 35.367615, lng: 138.922004 }, p2: { lat: 35.367806, lng: 138.921523 } },
+        { name: 'P11', p1: { lat: 35.368994, lng: 138.921809 }, p2: { lat: 35.368043, lng: 138.921120 } }
+    ];
+
+    let isRunning = false, lapStartTime = 0, lastLat = null, lastLng = null, lastTime = Date.now(), currentSpeed = 0;
+    let s1Time = 0, s2Time = 0, currentGateSplits = {}, lastG = 0, gravity = { x: 0, y: 0, z: 1 };
+
+    async function sendDataToSheet(data) {
+        data.car_no = document.getElementById('input_car_no').value;
+        try { await fetch(GOOGLE_SHEET_URL, { method: "POST", mode: "no-cors", body: JSON.stringify(data) }); } catch(e){}
+    }
+
+    function checkGateHybrid(p1, p2, gate, t1, t2) {
+        const u_b = (gate.p2.lat - gate.p1.lat) * (p2.lng - p1.lng) - (gate.p2.lng - gate.p1.lng) * (p2.lat - p1.lat);
+        if (u_b === 0) return null;
+        const ua = ((gate.p2.lng - gate.p1.lng) * (p1.lat - gate.p1.lat) - (gate.p2.lat - gate.p1.lat) * (p1.lng - gate.p1.lng)) / u_b;
+        const ub = ((p2.lng - p1.lng) * (p1.lat - gate.p1.lat) - (p2.lat - p1.lat) * (p1.lng - gate.p1.lng)) / u_b;
+        return (ua >= 0 && ua <= 1 && ub >= 0 && ub <= 1) ? t1 + (t2 - t1) * ua : null;
+    }
+
+    async function startCalibration() {
+        document.getElementById('start_btn_large').style.display = 'none';
+        document.getElementById('calib_progress').style.display = 'block';
+        let samples = [];
+        const capture = (e) => { if(e.accelerationIncludingGravity) samples.push({x:e.accelerationIncludingGravity.x, y:e.accelerationIncludingGravity.y, z:e.accelerationIncludingGravity.z}); };
+        window.addEventListener('devicemotion', capture);
+        for(let i=0; i<=100; i+=2) { document.getElementById('calib_bar').style.width = i + "%"; await new Promise(r => setTimeout(r, 60)); }
+        window.removeEventListener('devicemotion', capture);
+        if(samples.length > 0) {
+            const avg = samples.reduce((a, b) => ({x:a.x+b.x, y:a.y+b.y, z:a.z+b.z}), {x:0, y:0, z:0});
+            gravity = { x:avg.x/samples.length, y:avg.y/samples.length, z:avg.z/samples.length };
+        }
+        document.getElementById('start_overlay').style.display = 'none';
+        window.addEventListener('devicemotion', (e) => { lastG = e.accelerationIncludingGravity.y - gravity.y; }, true);
+        startGPS();
+    }
+
+    function startGPS() {
+        navigator.geolocation.watchPosition(pos => {
+            const now = pos.timestamp, lat = pos.coords.latitude, lng = pos.coords.longitude;
+            currentSpeed = (pos.coords.speed || 0) * 3.6;
+            if (!isRunning && currentSpeed > 30) { isRunning = true; document.getElementById('status_label').innerText = "LIVE"; }
+            document.getElementById('gps_info').innerText = `GPS: OK | ACC: ${(lastG/9.8).toFixed(2)}G | SPD: ${currentSpeed.toFixed(0)}`;
+            if (lastLat !== null) {
+                const p1 = { lat: lastLat, lng: lastLng }, p2 = { lat: lat, lng: lng };
+                ALL_GATES.forEach((gate, idx) => {
+                    const cross = checkGateHybrid(p1, p2, gate, lastTime, now);
+                    if (cross && !currentGateSplits[gate.name] && lapStartTime > 0) {
+                        const split = (cross - lapStartTime) / 1000;
+                        currentGateSplits[gate.name] = split;
+                        let sendObj = { status: gate.name };
+                        
+                        // 全ての地点で p1, p2... 形式の⊿値を必ず送る
+                        sendObj['p' + (idx+1)] = split.toFixed(2);
+                        
+                        if (gate.name === 'S1') { s1Time = cross; sendObj.s1_val = split.toFixed(2); }
+                        else if (gate.name === 'S2') { s2Time = cross; sendObj.s2_val = ((cross - s1Time)/1000).toFixed(2); }
+                        
+                        sendDataToSheet(sendObj);
+                    }
+                });
+                const lapCross = checkGateHybrid(p1, p2, FINISH_LINE, lastTime, now);
+                if (lapCross && (now - lapStartTime > 5000)) {
+                    if (lapStartTime > 0) {
+                        const lapMs = (lapCross - lapStartTime) / 1000;
+                        const s3Val = s2Time > 0 ? ((lapCross - s2Time)/1000).toFixed(2) : null;
+                        
+                        const minutes = Math.floor(lapMs / 60);
+                        const seconds = (lapMs % 60).toFixed(2).padStart(5, '0');
+                        sendDataToSheet({ status: "LAP", lap_time: `${minutes}:${seconds}`, s3_val: s3Val, v_max: currentSpeed.toFixed(1) });
+                    }
+                    lapStartTime = lapCross; currentGateSplits = {}; s1Time = 0; s2Time = 0;
+                }
+            }
+            lastLat = lat; lastLng = lng; lastTime = now;
+        }, null, { enableHighAccuracy: true });
+    }
+
+    document.getElementById('start_btn_large').onclick = async () => {
+        if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') await DeviceMotionEvent.requestPermission();
+        startCalibration();
+    };
+
+    document.getElementById('btn_close').onclick = () => {
+        localStorage.setItem("TSTS_CAR", document.getElementById('input_car_no').value);
+        document.getElementById('car_no_display').innerText = "# " + document.getElementById('input_car_no').value;
+        document.getElementById('settings_modal').style.display = 'none';
+    };
+
+    document.getElementById('btn_test').onclick = async () => {
+        document.getElementById('status_label').innerText = "TEST RUNNING...";
+        const getDelta = () => (Math.random() * 0.4 - 0.2); 
+        
+        await sendDataToSheet({ status: "P1", p1: getDelta().toFixed(2) });
+        
+        const gates = ["S1", "P3", "P4", "P5", "P6", "S2", "P8", "P9", "P10", "P11"];
+        for (let i = 0; i < gates.length; i++) {
+            await new Promise(res => setTimeout(res, 1000));
+            let data = { status: gates[i] };
+            
+            // テスト送信でも S1(p2), S2(p7) の⊿値を欠かさずセット
+            data['p' + (i + 2)] = getDelta().toFixed(2);
+            
+            if (gates[i] === "S1") data.s1_val = (25.00 + Math.random()).toFixed(2);
+            if (gates[i] === "S2") data.s2_val = (42.00 + Math.random()).toFixed(2);
+            await sendDataToSheet(data);
+        }
+        
+        await new Promise(res => setTimeout(res, 1000));
+        const finalLap = (105 + Math.random() * 2);
+        const mins = Math.floor(finalLap / 60);
+        const secs = (finalLap % 60).toFixed(2).padStart(5, '0');
+        await sendDataToSheet({ status: "LAP", lap_time: `${mins}:${secs}`, s3_val: (38.00 + Math.random()).toFixed(2), v_max: (245 + Math.random() * 5).toFixed(1) });
+        
+        document.getElementById('status_label').innerText = "TEST FINISHED";
+    };
+    
+    window.onload = () => {
+        const car = localStorage.getItem("TSTS_CAR") || "9";
+        document.getElementById('input_car_no').value = car;
+        document.getElementById('car_no_display').innerText = "# " + car;
+    };
+</script>
+</body>
+</html>
